@@ -1,0 +1,57 @@
+Blabber changelog
+
+0.5.3 (2026-12-30)
+
+Fixed
+- The jump line caused the game's "Interface action failed because of an
+  AddOn" message. It is now said on the key press just before the jump,
+  which the game accepts.
+- After three refusals in a row, any event now waits for the next key press
+  or click. Before, only some events did this.
+
+Side effects and possible problems
+- Jumping without the jump key, for example with a mouse button, makes the
+  line wait for the next key press or click.
+- Another event could still cause the message until Blabber has learned to
+  wait for it. The log then names the event.
+- Not yet tested in the game.
+
+0.5.2 (2026-12-30)
+
+Added
+- The log now names the addon and function behind the game's "Interface
+  action failed because of an AddOn" message, even if it is not Blabber.
+
+Fixed
+- Blabber could cause that message itself by speaking when a cast started
+  without a key press, for example while crafting several items in a row.
+- A type of key press or click that the game does not accept is now
+  remembered after a reload, instead of being tried again each time.
+
+Side effects and possible problems
+- The message can still come from Blabber now and then: the game only tells
+  whether a line is allowed once it has been tried.
+- Casts without a noticed key press now wait for the next one, so in rare
+  cases a line comes later or not at all.
+- Not yet tested in the game.
+
+0.5.1 (2026-12-30)
+
+Fixed
+- Taking off on a flight now speaks when you click the destination.
+- Skinning, mining, herbs and chests now also work with the interact key,
+  not only with a click. (Not yet confirmed in the game.)
+- Looting a corpse now works with the interact key. (Not yet confirmed.)
+
+Added
+- Blabber keeps a log of its last 100 attempts to speak, with the reason a
+  line was skipped or refused. "/blabber debug" shows it live in chat.
+
+Side effects and possible problems
+- A line may be said even if the gathering then fails, for example because
+  your skill is too low.
+- Mining a vein several times can trigger a line each time, if the cooldown
+  allows it.
+- If the game refuses a line, it may show its own "action failed" or
+  "action blocked" message.
+- The log is stored in Blabber's saved settings. "Reset all" clears it.
