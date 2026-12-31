@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: Blabber
+## IconTexture: Interface\AddOns\Blabber\blabber_icon.tga
 ## Notes: Says random lines when configurable game events happen. Type /blabber.
-## Version: 0.5.3
+## Version: 0.7.0
 ## SavedVariables: BlabberDB
 Phrases.lua
 Events.lua

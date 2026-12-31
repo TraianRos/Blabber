@@ -1,4 +1,4 @@
--- Blabber 0.5.3
+-- Blabber 0.7.0
 -- Says a random line when a configured game event happens.
 --
 -- Fire(event) -> filter -> global cooldown -> event cooldown -> chance roll
@@ -6,7 +6,7 @@
 local ADDON, ns = ...
 local Read, Call = ns.Read, ns.Call
 
-local VERSION = "0.5.3"
+local VERSION = "0.7.0"
 local DB_VERSION = 2
 local MAX_LOG = 100
 local DEFAULT_GLOBAL_COOLDOWN = 5
@@ -24,7 +24,7 @@ local activeByEvent = {}  -- game event -> list of catalogue entries
 local lastFired = {}      -- trigger id -> GetTime() of its last line
 local lastGlobal          -- GetTime() of the last line of any trigger
 local rolledCorpses, rolledCount = {}, 0
-local pending             -- { trigger, text, expires }: line waiting to be sent
+local pending             -- { trigger, text, created, expires }: line waiting to be sent
 local lastInput           -- GetTime() of the frame in which input was last handled
 local blocked             -- set when the game refuses a chat message
 local waitingPress        -- press reported before its input was noticed
@@ -62,12 +62,16 @@ local function NewTrigger(key, overrides)
     return trigger
 end
 
--- Fills BlabberDB with the original six triggers. Settings of versions before
+-- Default triggers that did not exist from the start.
+local LATER_DEFAULTS = { "mount", "dismount", "jump" }
+
+-- Fills BlabberDB with the default triggers. Settings of versions before
 -- 0.2 are passed in as "old" so that they carry over.
 local function BuildDefaults(old)
     wipe(db)
     db.version, db.nextID, db.triggers, db.sent = DB_VERSION, 1, {}, {}
     db.learned, db.refused, db.badSources, db.log = {}, {}, {}, {}
+    db.phraseUpdate = #ns.PHRASE_UPDATES
     db.enabled = old.enabled ~= false
     db.globalCooldown = DEFAULT_GLOBAL_COOLDOWN
     local function Add(key, enabledKey, chanceKey, cooldownKey, extra)
@@ -83,11 +87,45 @@ local function BuildDefaults(old)
     Add("skinning", "skinning", nil, "skinningCooldown")
     Add("emote", "lickSayEnabled", "lickChance", nil,
         { filter = "lick", phrases = CopyPhrases(ns.LICK_PHRASES) })
+    for _, key in ipairs(LATER_DEFAULTS) do Add(key) end
+end
+
+-- Existing settings get these once, so that deleted ones stay deleted.
+local function AddLaterDefaults()
+    if db.laterDefaultsAdded then return end
+    db.laterDefaultsAdded = true
+    local present = {}
+    for _, trigger in ipairs(db.triggers) do present[trigger.event] = true end
+    for _, key in ipairs(LATER_DEFAULTS) do
+        if not present[key] then NewTrigger(key) end
+    end
+end
+
+-- Gives existing events the default phrases that came with newer versions, once.
+local function AddNewPhrases()
+    for i = Clamp(db.phraseUpdate, 0, 0, #ns.PHRASE_UPDATES) + 1, #ns.PHRASE_UPDATES do
+        local update = ns.PHRASE_UPDATES[i]
+        for _, trigger in ipairs(db.triggers) do
+            if trigger.event == update.event then
+                local present = {}
+                for _, phrase in ipairs(trigger.phrases) do present[phrase.text] = true end
+                for _, text in ipairs(update.phrases) do
+                    if not present[text] then table.insert(trigger.phrases, { text = text, weight = 1 }) end
+                end
+            end
+        end
+    end
+    db.phraseUpdate = #ns.PHRASE_UPDATES
 end
 
 -- Repairs anything missing or malformed, so the rest of the code can trust db.
 local function Normalize()
     db.enabled = db.enabled ~= false
+    db.mooMode = db.mooMode == true
+    -- The name is historical: it hides the minimap icon at any time. Early versions
+    -- turned it on by default, which is undone once.
+    db.hideMinimapWhenDisabled = db.minimapVisibilityPreferenceInitialized ~= nil and db.hideMinimapWhenDisabled == true
+    db.minimapVisibilityPreferenceInitialized = true
     db.globalCooldown = Clamp(db.globalCooldown, DEFAULT_GLOBAL_COOLDOWN, ns.MIN_GLOBAL_COOLDOWN, ns.MAX_COOLDOWN)
     db.holdTime = nil -- was a global setting in seconds before 0.4
     if type(db.sent) ~= "table" then db.sent = {} end
@@ -134,6 +172,8 @@ local function Normalize()
     end
     db.triggers = triggers
     db.nextID = highest + 1
+    AddNewPhrases()
+    AddLaterDefaults()
 end
 
 local function LoadSettings()
@@ -186,10 +226,12 @@ function ns.PhraseShare(trigger, phrase)
 end
 
 function ns.PickPhrase(trigger)
-    local total = ns.TotalWeight(trigger)
+    local phrases = db.mooMode and ns.MOO_PHRASES or trigger.phrases
+    local total = 0
+    for _, phrase in ipairs(phrases) do total = total + UsableWeight(phrase) end
     if total <= 0 then return nil end
     local roll, chosen = math.random() * total, nil
-    for _, phrase in ipairs(trigger.phrases) do
+    for _, phrase in ipairs(phrases) do
         local weight = UsableWeight(phrase)
         if weight > 0 then
             chosen = Trim(phrase.text)
@@ -287,14 +329,17 @@ local function DeliverPending(hardware, source)
     local chatType = ns.ResolveChannel(line.trigger.channel)
     if GetTime() >= line.expires or not (chatType or ns.EVENT_BY_KEY[line.trigger.event].settles) then
         ClearPending() -- too late, or for example died in the meantime
-    elseif chatType and CanSend(chatType, hardware) then
+    elseif chatType and line.created ~= GetTime() and CanSend(chatType, hardware) then
+        -- Not in the frame that created the line: the key press or click behind it may
+        -- still be performing a protected action, during which the game refuses chat.
         -- A refused line keeps waiting for a better moment.
         if Send(line.trigger, line.text, chatType, source) then ClearPending() end
     end
 end
 
 local function Hold(trigger, text)
-    pending = { trigger = trigger, text = text, expires = GetTime() + trigger.holdTime / 1000 }
+    local now = GetTime()
+    pending = { trigger = trigger, text = text, created = now, expires = now + trigger.holdTime / 1000 }
     Debug("%s: waiting for a key press", trigger.event)
     -- Only runs while a line is waiting, which is a second at most.
     holder:SetScript("OnUpdate", function() DeliverPending(false) end)
@@ -330,12 +375,17 @@ local function KeyAction(key)
     return action
 end
 
--- The game refuses chat during the jump itself, but not during the key press just
--- before it. The jump is only noticed by OnJump when the key was not.
+local MOVE_ACTIONS = { MOVEFORWARD = true, MOVEBACKWARD = true, STRAFELEFT = true, STRAFERIGHT = true, TOGGLEAUTORUN = true }
+
+-- The game refuses chat during a jump or movement itself, but not during the key
+-- press just before it. The jump is only noticed by OnJump when the key was not.
 local lastJumpKey
 local function OnKeyDown(_, key)
     ns.MarkInput("key down")
-    if KeyAction(key) == "JUMP" then
+    local action = KeyAction(key)
+    if MOVE_ACTIONS[action or ""] then
+        ns.OnMoveKey()
+    elseif action == "JUMP" then
         local now, last = GetTime(), lastJumpKey
         lastJumpKey = now
         -- Holding the key may repeat it.
@@ -602,6 +652,7 @@ end
 function ns.ResetAll()
     ClearPending()
     BuildDefaults({})
+    Normalize()
     lastFired, lastGlobal = {}, nil
     rolledCorpses, rolledCount = {}, 0
     ns.Refresh()
@@ -647,6 +698,13 @@ end
 local herbNames = {}
 for _, name in ipairs(ns.HERB_NAMES) do herbNames[name:lower()] = true end
 
+-- "Locked" is only red when the player cannot open it, for example by picking the lock.
+local function IsLockedOut()
+    return AnyTooltipLine(function(text, line)
+        return text:lower():find("locked", 1, true) ~= nil and IsRed(line)
+    end)
+end
+
 local CONTAINER_WORDS = { "chest", "barrel", "crate", "cache", "coffer", "container" }
 
 local function ObjectKey(name)
@@ -656,7 +714,7 @@ local function ObjectKey(name)
         return not LacksProfession("mining") and "mining" or nil
     end
     for _, word in ipairs(CONTAINER_WORDS) do
-        if lower:find(word, 1, true) then return "chest" end
+        if lower:find(word, 1, true) then return not IsLockedOut() and "chest" or nil end
     end
     return nil
 end
@@ -767,6 +825,7 @@ loader:SetScript("OnEvent", function(self, event, name)
         if name ~= ADDON then return end
         self:UnregisterEvent("ADDON_LOADED")
         LoadSettings()
+        ns.CreateMinimapButton()
         InstallHooks()
         ns.InstallPressHooks()
     elseif event == "PLAYER_LOGIN" then

@@ -170,3 +170,59 @@ ns.HERB_NAMES = {
     "Hochenblume", "Saxifrage", "Bubble Poppy", "Writhebark",
     "Arathor's Spear", "Mycobloom", "Blessing Blossom",
 }
+
+-- Phrases added to the defaults later, oldest update first. Existing events get each
+-- update once, so phrases the player deletes stay deleted. Only add at the end.
+ns.PHRASE_UPDATES = {
+    { event = "corpse", list = ns.CORPSE_PHRASES, phrases = {
+        "Please remain dead while under strict looting laws.",
+        "Your corpse is under new jurisdiction.",
+        "I'm not stealing, I'm inheriting.",
+        "This corpse is under new management.",
+        "Your belongings are important to us.",
+        "We thank you for this contribution towards our retirement fund.",
+        "I will treasure this more than you ever did.",
+        "A tragic end....and a marvelous opportunity.",
+        "Rest in peace.",
+        "I unsubscribed you from your possessions. You're welcome.",
+        "I came. I saw. I appropriated.",
+        "I don't remember asking for permission.",
+        "I've developed an emotional attachment to your wares.",
+        "Awwwwe, you thought I was done? How cute...",
+        "Think of this as a...long term investment.",
+        "That's all you had?? Embarrassing...",
+    } },
+    { event = "skinning", list = ns.SKINNING_PHRASES, phrases = {
+        "Your death has been monetized.",
+        "A little exfoliation never hurt anybody.",
+        "It's OK. I can revive you... as a belt.",
+        "You have a lovely hide. Shame about the rest.",
+        "Uuuh... such a skinny legend.",
+        "It puts the lotion on the skin.",
+    } },
+}
+for _, update in ipairs(ns.PHRASE_UPDATES) do
+    for _, text in ipairs(update.phrases) do update.list[#update.list + 1] = text end
+end
+
+-- Used instead of every event's own phrases in Moo mode.
+ns.MOO_PHRASES = {
+    { text = "Moo!", weight = 2 },
+    { text = "Moooo...", weight = 1 },
+    { text = "Moooooo!", weight = 1 },
+    { text = "Moo?!", weight = 1 },
+    { text = "MOO!", weight = 1 },
+    { text = "Moo.", weight = 2 },
+    { text = "Moo...", weight = 2 },
+    { text = "Mooooo...", weight = 1 },
+    { text = "Mooo...", weight = 2 },
+    { text = "Mooo.", weight = 2 },
+    { text = "Mmmmoo.", weight = 1 },
+    { text = "Mooooooh.", weight = 1 },
+    { text = "Mwooo.", weight = 1 },
+    { text = "Muuuuh.", weight = 1 },
+    { text = "Moooh?!", weight = 1 },
+    { text = "MmmMOO.", weight = 1 },
+    { text = "MOOooOOoo.", weight = 1 },
+    { text = "Moo Moo.", weight = 1 },
+}

@@ -13,10 +13,10 @@ local function Hook(container, name, func)
 end
 
 ---------------------------------------------------------------------------
--- Learned presses: which spell is a mount, which NPC is a vendor, ...
+-- Learned presses: which NPC is a vendor, which object a mailbox, ...
 ---------------------------------------------------------------------------
 
-local lastPress = {} -- kind ("spell" or "world") -> { id, time }
+local lastPress = {} -- kind (only "world" so far) -> { id, time }
 
 local function Remember(kind, id)
     lastPress[kind] = { id = kind .. ":" .. id, time = GetTime() }
@@ -73,18 +73,14 @@ local function OnSpellSent(_, _, _, target, _, spellID)
     if IsNamed(name, 2366) then ns.Gather("herb", target) end
     -- Opening, Opening (without text), Pick Lock
     if IsNamed(name, 3365, 22810, 1804) and ns.IsContainer(target) then ns.Gather("chest", target) end
-    local learned = Remember("spell", spellID)
 
     -- The event is also sent for targets out of range; such a cast fails.
     if C_Spell and C_Spell.IsSpellInRange and Call(C_Spell.IsSpellInRange, spellID, "target") == false then return end
 
-    if learned == "mount" and not Call(IsMounted) then ns.FirePress("mount") end
+    -- Mounts and stealth are left to their events: the cast can still be interrupted,
+    -- and the game may refuse chat during such a cast.
     if IsNamed(name, 7620) then ns.FirePress("fishing") end
     if spellID == 8690 then ns.FirePress("hearthstone") end
-    -- Stealth, Prowl, Shadowmeld, Vanish
-    if IsNamed(name, 1784, 5215, 20580, 58984, 1856) and not Call(IsStealthed) then
-        ns.FirePress("stealth")
-    end
     if IsInactiveForm(spellID) then ns.FirePress("shapeshift") end
 
     local castTime = CastTime(spellID)
@@ -216,10 +212,7 @@ local function HookButtons()
     end)
 
     Hook(_G, "Screenshot", function() ns.FirePress("screenshot") end)
-    -- Macros also call this on foot. The hook runs after the dismount, so use the last known state.
-    Hook(_G, "Dismount", function()
-        if ns.EVENT_BY_KEY.dismount.last then ns.FirePress("dismount") end
-    end)
+    -- Dismount is not hooked: the game refuses chat during that protected action.
     local function OnAttack()
         if not attacking and Call(UnitCanAttack, "player", "target") then ns.FirePress("auto_attack") end
     end
@@ -241,28 +234,20 @@ local function HookButtons()
     end)
 end
 
--- These are only called by key bindings and mouse buttons.
-local function HookMovement()
-    local function OnMove()
-        ns.MarkInput("binding")
-        if Call(UnitIsAFK, "player") then ns.FirePress("afk", nil, nil, true) end
-        local casting = UnitCastingInfo and Read((UnitCastingInfo("player")))
-        if casting then ns.FirePress("interrupted", casting, nil, true) end
-        if Call(GetUnitSpeed, "player") == 0 and not Call(UnitIsDeadOrGhost, "player") then
-            ns.FirePress("move_start", nil, nil, true)
-        end
+-- Called on the press of a movement key, just before the movement. The movement
+-- functions are not hooked, because the game refuses chat while they run. Moving in
+-- another way, such as with the mouse, is noticed by the events alone.
+function ns.OnMoveKey()
+    if Call(UnitIsAFK, "player") then ns.FirePress("afk", nil, nil, true) end
+    local casting = UnitCastingInfo and Read((UnitCastingInfo("player")))
+    if casting then ns.FirePress("interrupted", casting, nil, true) end
+    if Call(GetUnitSpeed, "player") == 0 and not Call(UnitIsDeadOrGhost, "player") then
+        ns.FirePress("move_start", nil, nil, true)
     end
-    for _, name in ipairs({ "MoveForwardStart", "MoveBackwardStart", "StrafeLeftStart", "StrafeRightStart",
-        "MoveAndSteerStart", "ToggleAutoRun" }) do
-        Hook(_G, name, OnMove)
-    end
+end
 
-    -- Events the client sends during these are recognized by MarkInput.
-    local function OnRelease() ns.MarkInput("binding release") end
-    for _, name in ipairs({ "MoveForwardStop", "MoveBackwardStop", "StrafeLeftStop", "StrafeRightStop",
-        "MoveAndSteerStop", "CameraOrSelectOrMoveStop", "TurnOrActionStop" }) do
-        Hook(_G, name, OnRelease)
-    end
+-- The interact key.
+local function HookInteract()
     Hook(C_PlayerInteractionManager, "InteractUnit", function(unit)
         ns.MarkInput("binding")
         for _, token in ipairs({ unit, "softinteract", "target" }) do
@@ -276,7 +261,7 @@ end
 
 function ns.InstallPressHooks()
     HookButtons()
-    HookMovement()
+    HookInteract()
 
     local spells = CreateFrame("Frame")
     spells:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")

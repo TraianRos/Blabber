@@ -10,6 +10,7 @@ local window
 local selected          -- trigger shown in the editor
 local adding = false    -- true while the event picker is shown
 local RefreshAll        -- forward declaration
+local UpdateMinimapButton -- forward declaration
 
 ---------------------------------------------------------------------------
 -- Widgets
@@ -338,6 +339,8 @@ local function CreateEditor(parent)
     window.channel = CreateFrame("DropdownButton", nil, editor, "WowStyle1DropdownTemplate")
     window.channel:SetPoint("LEFT", window.channelLabel, "RIGHT", 12, 0)
     window.channel:SetWidth(205)
+    Tooltip(window.channel, "Channel",
+        "For everyday use, it's recommended to keep this set to /say. Changing the channel is usually unnecessary unless you specifically want your messages sent somewhere else.")
     window.channel:SetupMenu(function(_, root)
         local def = selected and ns.EVENT_BY_KEY[selected.event]
         if not def then return end
@@ -498,8 +501,23 @@ end
 -- Window
 ---------------------------------------------------------------------------
 
+local function RefreshLogo()
+    window.logo:SetTexture(ns.db.mooMode and "Interface\\Icons\\Spell_Nature_Polymorph_Cow"
+        or "Interface\\AddOns\\Blabber\\blabber_logo.tga")
+end
+
+-- One of these is played when Moo mode is turned on.
+local MOO_SOUNDS = {
+    { PlaySound, 1467 },
+    { PlaySoundFile, 1068080 }, { PlaySoundFile, 1068083 }, { PlaySoundFile, 1068084 }, { PlaySoundFile, 7466006 },
+}
+local MOO_OPEN_SOUND, MOO_CLOSE_SOUND = 7930, 7929
+
 RefreshAll = function()
     window.enabled:SetChecked(ns.db.enabled)
+    window.hideMinimapIcon:SetChecked(ns.db.hideMinimapWhenDisabled)
+    window.mooMode:SetChecked(ns.db.mooMode)
+    RefreshLogo()
     window.globalCooldown:Load()
     RefreshTriggers()
     window.picker:SetShown(adding)
@@ -525,6 +543,7 @@ StaticPopupDialogs.BLABBER_RESET = {
     OnAccept = function()
         ReleaseFocus()
         ns.ResetAll()
+        UpdateMinimapButton()
         Select(ns.db.triggers[1])
     end,
 }
@@ -553,7 +572,13 @@ local function CreateWindow()
     table.insert(UISpecialFrames, "BlabberOptions") -- closes with Escape
 
     local title = Text(window, "GameFontNormalLarge", "Blabber")
+    local titleFont, _, titleFlags = title:GetFont()
+    title:SetFont(titleFont, 22, titleFlags)
     title:SetPoint("TOP", 0, -18)
+    -- Sits above the window and moves, shows and hides with it.
+    window.logo = window:CreateTexture(nil, "OVERLAY")
+    window.logo:SetSize(112, 112)
+    window.logo:SetPoint("BOTTOM", window, "TOP", 0, 8)
     CreateFrame("Button", nil, window, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -5, -5)
 
     window.enabled = CheckBox(window, function(checked)
@@ -564,8 +589,27 @@ local function CreateWindow()
     window.enabled:SetPoint("TOPLEFT", 20, -42)
     Text(window, "GameFontNormal", "Enable Blabber"):SetPoint("LEFT", window.enabled, "RIGHT", 4, 0)
 
+    window.hideMinimapIcon = CheckBox(window, function(checked)
+        ns.db.hideMinimapWhenDisabled = checked
+        UpdateMinimapButton()
+    end)
+    window.hideMinimapIcon:SetPoint("LEFT", window.enabled, "RIGHT", 112, 0)
+    Text(window, "GameFontNormal", "Hide minimap icon"):SetPoint("LEFT", window.hideMinimapIcon, "RIGHT", 4, 0)
+
+    window.mooMode = CheckBox(window, function(checked)
+        ns.db.mooMode = checked
+        if checked then
+            local sound = MOO_SOUNDS[math.random(#MOO_SOUNDS)]
+            sound[1](sound[2])
+        end
+        RefreshLogo()
+    end)
+    window.mooMode:SetPoint("LEFT", window.hideMinimapIcon, "RIGHT", 132, 0)
+    Text(window, "GameFontNormal", "Moo mode"):SetPoint("LEFT", window.mooMode, "RIGHT", 4, 0)
+    Tooltip(window.mooMode, "Moo Mode", "What does this button do??")
+
     local globalLabel = Text(window, "GameFontNormal", "Global cooldown")
-    globalLabel:SetPoint("TOPLEFT", 200, -48)
+    globalLabel:SetPoint("TOPLEFT", 560, -48)
     window.globalCooldown = NumberBox(window, 50, ns.MIN_GLOBAL_COOLDOWN, ns.MAX_COOLDOWN,
         function() return ns.db.globalCooldown end,
         function(value) ns.db.globalCooldown = value end)
@@ -607,8 +651,14 @@ local function CreateWindow()
     window.nothing = Text(window, "GameFontDisable", "Select an event on the left, or add a new one.")
     window.nothing:SetPoint("TOPLEFT", 312, -92)
 
-    window:SetScript("OnShow", RefreshAll)
-    window:SetScript("OnHide", ReleaseFocus)
+    window:SetScript("OnShow", function()
+        if ns.db.mooMode then PlaySound(MOO_OPEN_SOUND) end
+        RefreshAll()
+    end)
+    window:SetScript("OnHide", function()
+        if ns.db.mooMode then PlaySound(MOO_CLOSE_SOUND) end
+        ReleaseFocus()
+    end)
 end
 
 function ns.ToggleOptions()
@@ -617,4 +667,107 @@ function ns.ToggleOptions()
         selected = ns.db.triggers[1]
     end
     window:SetShown(not window:IsShown())
+end
+
+---------------------------------------------------------------------------
+-- Minimap button
+---------------------------------------------------------------------------
+
+local minimapButton
+
+local function MinimapCoordinates(angle)
+    local width, height = Minimap:GetWidth(), Minimap:GetHeight()
+    local radiusX, radiusY = width / 2 + 5, height / 2 + 5
+    local radians = math.rad(angle)
+    local x, y = math.cos(radians), math.sin(radians)
+
+    -- Match the standard minimap button-ring behavior on square and corner-cut
+    -- minimaps while respecting the actual minimap width and height.
+    local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
+    local square = {
+        ["SQUARE"] = true,
+        ["CORNER-TOPLEFT"] = true, ["CORNER-TOPRIGHT"] = true,
+        ["CORNER-BOTTOMLEFT"] = true, ["CORNER-BOTTOMRIGHT"] = true,
+        ["SIDE-LEFT"] = true, ["SIDE-RIGHT"] = true,
+        ["SIDE-TOP"] = true, ["SIDE-BOTTOM"] = true,
+    }
+    if square[shape] then
+        local divisor = math.max(math.abs(x), math.abs(y), 0.001)
+        x, y = x / divisor, y / divisor
+    end
+
+    return x * radiusX, y * radiusY
+end
+
+local function PositionMinimapButton()
+    local angle = tonumber(ns.db.minimapPos) or 135
+    local x, y = MinimapCoordinates(angle)
+    minimapButton:ClearAllPoints()
+    minimapButton:SetPoint("CENTER", Minimap, "CENTER", x, y)
+end
+
+UpdateMinimapButton = function()
+    if not minimapButton then return end
+    PositionMinimapButton()
+    minimapButton:SetShown(not ns.db.hideMinimapWhenDisabled)
+end
+
+function ns.CreateMinimapButton()
+    if minimapButton or not Minimap then return end
+
+    minimapButton = CreateFrame("Button", "BlabberMinimapButton", Minimap)
+    minimapButton:SetSize(32, 32)
+    minimapButton:SetFrameStrata("MEDIUM")
+    minimapButton:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+    minimapButton:EnableMouse(true)
+    minimapButton:RegisterForClicks("LeftButtonUp")
+    minimapButton:RegisterForDrag("LeftButton")
+
+    local icon = minimapButton:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    icon:SetTexture("Interface\\AddOns\\Blabber\\blabber_icon.tga")
+    minimapButton.icon = icon
+
+    local highlight = minimapButton:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    highlight:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    highlight:SetBlendMode("ADD")
+
+    minimapButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Blabber", 1, 0.82, 0)
+        GameTooltip:AddLine("Left-click to open settings", 1, 1, 1)
+        GameTooltip:AddLine("Drag to move around the minimap", 0.65, 0.85, 1)
+        GameTooltip:Show()
+    end)
+    minimapButton:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
+    minimapButton:SetScript("OnDragStart", function(self)
+        self.moved = false
+        self:SetScript("OnUpdate", function(button)
+            local cx, cy = Minimap:GetCenter()
+            local scale = Minimap:GetEffectiveScale()
+            local mx, my = GetCursorPosition()
+            mx, my = mx / scale, my / scale
+            local angle = math.deg(math.atan2(my - cy, mx - cx))
+            ns.db.minimapPos = angle
+            button.moved = true
+            PositionMinimapButton()
+        end)
+    end)
+    minimapButton:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
+        if self.moved then
+            self.justDragged = true
+            C_Timer.After(0, function() self.justDragged = false end)
+        end
+    end)
+    minimapButton:SetScript("OnClick", function(self)
+        if self.justDragged then return end
+        ns.ToggleOptions()
+    end)
+
+    UpdateMinimapButton()
 end

@@ -1,0 +1,86 @@
+Blabber 0.5.11
+- Chest/container events now ignore a tooltip "Locked" line when that line is red, indicating the player cannot open the container.
+- A non-red "Locked" line remains eligible, allowing phrases for chests the player can pick or otherwise open.
+
+Blabber 0.5.11
+- Moo mode activation now randomly plays one of five sounds: the existing PlaySound(1467) sound or PlaySoundFile IDs 1068080, 1068083, 1068084, and 7466006.
+- Disabling Moo mode remains silent.
+
+Blabber 0.5.9
+- In Moo mode only, play sound 7930 when opening the Blabber window and sound 7929 when closing it. No window open/close sound is played when Moo mode is disabled.
+
+Blabber 0.5.9
+- Fixed Reset all: Mount up, Dismount and Jump are now recreated as enabled default triggers, just like the other default events.
+
+Blabber 0.5.7
+- Added Mount up, Dismount and Jump as enabled default triggers.
+- Existing installations automatically receive these three triggers if missing; existing trigger settings are preserved.
+
+Blabber 0.5.5
+- Playing the Moo mode sound (PlaySound 1467) when Moo mode is enabled.
+- Disabling Moo mode does not play a sound.
+
+Blabber 0.5.5
+- Restored the minimap button and the Hide minimap icon setting.
+- Restored Moo mode, including its private weighted Moo phrase pool and cow icon.
+- Restored the goblin logo above the settings window and the larger 22-point title.
+- Restored the channel dropdown tooltip.
+- Restored automatic addition of newly shipped default phrases to existing saved triggers without overwriting user phrases, edits, ordering, or weights.
+
+Blabber changelog
+
+0.5.3 (2026-12-30)
+
+Fixed
+- The jump line caused the game's "Interface action failed because of an
+  AddOn" message. It is now said on the key press just before the jump,
+  which the game accepts.
+- After three refusals in a row, any event now waits for the next key press
+  or click. Before, only some events did this.
+
+Side effects and possible problems
+- Jumping without the jump key, for example with a mouse button, makes the
+  line wait for the next key press or click.
+- Another event could still cause the message until Blabber has learned to
+  wait for it. The log then names the event.
+- Not yet tested in the game.
+
+0.5.2 (2026-12-30)
+
+Added
+- The log now names the addon and function behind the game's "Interface
+  action failed because of an AddOn" message, even if it is not Blabber.
+
+Fixed
+- Blabber could cause that message itself by speaking when a cast started
+  without a key press, for example while crafting several items in a row.
+- A type of key press or click that the game does not accept is now
+  remembered after a reload, instead of being tried again each time.
+
+Side effects and possible problems
+- The message can still come from Blabber now and then: the game only tells
+  whether a line is allowed once it has been tried.
+- Casts without a noticed key press now wait for the next one, so in rare
+  cases a line comes later or not at all.
+- Not yet tested in the game.
+
+0.5.1 (2026-12-30)
+
+Fixed
+- Taking off on a flight now speaks when you click the destination.
+- Skinning, mining, herbs and chests now also work with the interact key,
+  not only with a click. (Not yet confirmed in the game.)
+- Looting a corpse now works with the interact key. (Not yet confirmed.)
+
+Added
+- Blabber keeps a log of its last 100 attempts to speak, with the reason a
+  line was skipped or refused. "/blabber debug" shows it live in chat.
+
+Side effects and possible problems
+- A line may be said even if the gathering then fails, for example because
+  your skill is too low.
+- Mining a vein several times can trigger a line each time, if the cooldown
+  allows it.
+- If the game refuses a line, it may show its own "action failed" or
+  "action blocked" message.
+- The log is stored in Blabber's saved settings. "Reset all" clears it.

@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Blabber
+## Notes: Says random lines when configurable game events happen. Type /blabber.
+## Version: 0.5.11
+## SavedVariables: BlabberDB
+Phrases.lua
+Events.lua
+Channels.lua
+Blabber.lua
+Input.lua
+Options.lua
